@@ -26,6 +26,7 @@ public final class ChoreScreen extends Screen {
 	private int current;
 	private int clicked;
 	private boolean wrong;
+	private boolean refocusInput;
 	private EditBox input;
 
 	public ChoreScreen() {
@@ -65,6 +66,7 @@ public final class ChoreScreen extends Screen {
 			advance();
 		} else {
 			input.setValue("");
+			refocusInput = true;
 			fail();
 		}
 	}
@@ -85,6 +87,15 @@ public final class ChoreScreen extends Screen {
 		}
 	}
 
+	/** Clicking a button focuses it once the click is over, so typing is only possible if the box is focused after that. */
+	@Override
+	public void tick() {
+		if (refocusInput && input != null) {
+			setFocused(input);
+		}
+		refocusInput = false;
+	}
+
 	private void fail() {
 		wrong = true;
 		PainModClient.playSound(minecraft, SoundEvents.VILLAGER_NO);
@@ -99,6 +110,7 @@ public final class ChoreScreen extends Screen {
 			minecraft.gui.setScreen(null);
 		} else {
 			rebuildWidgets();
+			refocusInput = true;
 		}
 	}
 

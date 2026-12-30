@@ -66,8 +66,8 @@ public record Chore(Kind kind, String prompt, String answer, List<String> button
 
 	static Chore oddOneOut(Random random) {
 		int odd = random.nextInt(9);
-		List<String> labels = new ArrayList<>(Collections.nCopies(9, "O0O0O"));
-		labels.set(odd, "O0OO0");
+		List<String> labels = new ArrayList<>(Collections.nCopies(9, "bdbdb"));
+		labels.set(odd, "bdbbd");
 		return new Chore(Kind.CLICK, "Click the one that is different", "", List.copyOf(labels), List.of(odd));
 	}
 

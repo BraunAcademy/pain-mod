@@ -24,7 +24,7 @@ public final class PainDirector {
 	private PainEvent next;
 	private PainEvent previous;
 
-	/** An event that is still going. Called every tick with the time left, and once more with 0 when it ends. */
+	/** An event that is still going. Its tick method returns false once it is over. */
 	public interface LastingEffect {
 		boolean tick(long now);
 
@@ -85,6 +85,11 @@ public final class PainDirector {
 				event.hit(player, this, random);
 			}
 		}
+	}
+
+	/** The last event that happened, or null if there hasn't been one yet. */
+	public PainEvent lastEvent() {
+		return previous;
 	}
 
 	public void addLasting(LastingEffect effect) {

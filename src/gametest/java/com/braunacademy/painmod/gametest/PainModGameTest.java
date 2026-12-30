@@ -8,15 +8,18 @@ import com.braunacademy.painmod.core.PainLevel;
 import com.braunacademy.painmod.event.ItemSwap;
 import com.braunacademy.painmod.event.PainEvent;
 import com.braunacademy.painmod.event.PainEvents;
+import com.mojang.blaze3d.platform.InputConstants;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
@@ -36,12 +39,14 @@ public class PainModGameTest implements FabricClientGameTest {
 
 	private ClientGameTestContext context;
 	private TestServerContext server;
+	private final List<String> failures = new ArrayList<>();
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		this.context = context;
 		worldCreationButton();
 
+		TestWorldSave save;
 		try (TestSingleplayerContext world = context.worldBuilder()
 				.adjustSettings(state -> state.getGameRules().set(PainMod.PAIN_LEVEL, PainLevel.DISTRACTIVE, null)).create()) {
 			server = world.getServer();
@@ -59,6 +64,14 @@ public class PainModGameTest implements FabricClientGameTest {
 			chores();
 			slowMotion();
 			countdown();
+			save = world.getWorldSave();
+		}
+		try (TestSingleplayerContext world = save.open()) {
+			server = world.getServer();
+			check(level() == PainLevel.INFURIATING, "the level is saved with the world");
+		}
+		if (!failures.isEmpty()) {
+			throw new AssertionError("Failed: " + failures);
 		}
 	}
 
@@ -100,7 +113,7 @@ public class PainModGameTest implements FabricClientGameTest {
 	private void axes() {
 		resetInventory();
 		fire(PainEvents.WOODEN_AXES);
-		waitUntil(5, client -> count(Items.WOODEN_AXE) >= 31, "axes fill the 31 empty slots");
+		waitFor(5, () -> count(Items.WOODEN_AXE) >= 31, "axes fill the 31 empty slots");
 		check(onPlayer(player -> player.getInventory().getFreeSlot() == -1), "inventory is full after axes");
 		server.runCommand("kill @e[type=item]");
 	}
@@ -147,7 +160,7 @@ public class PainModGameTest implements FabricClientGameTest {
 			inventory.getItem(3).shrink(10);
 			inventory.setItem(Inventory.SLOT_OFFHAND, inventory.removeItemNoUpdate(0));
 		});
-		waitUntil(75, client -> onPlayer(player -> player.getInventory().getItem(1).is(Items.DIAMOND_PICKAXE)),
+		waitFor(75, () -> onPlayer(player -> player.getInventory().getItem(1).is(Items.DIAMOND_PICKAXE)),
 			"items turn back after a minute");
 		check(onPlayer(player -> {
 			Inventory inventory = player.getInventory();
@@ -186,7 +199,7 @@ public class PainModGameTest implements FabricClientGameTest {
 		// Let the bees finish first.
 		long clear = System.currentTimeMillis() + 10_000;
 		waitUntil(15, client -> System.currentTimeMillis() > clear, "bees finish");
-		context.getInput().pressKey(256);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 		context.waitTicks(2);
 		for (int task = 0; task < 4; task++) {
 			Chore chore = context.computeOnClient(client -> ((ChoreScreen) client.gui.screen()).currentChore());
@@ -194,11 +207,9 @@ public class PainModGameTest implements FabricClientGameTest {
 			if (chore.kind() == Chore.Kind.TYPE) {
 				context.getInput().typeChars("nope");
 				click("Submit");
-				context.waitTick();
+				context.waitTicks(2);
 				check(context.computeOnClient(client -> ((ChoreScreen) client.gui.screen()).currentChore()) == chore,
 					"a wrong answer doesn't count");
-				context.runOnClient(client -> client.gui.screen().children().stream()
-					.filter(EditBox.class::isInstance).forEach(box -> client.gui.screen().setFocused(box)));
 				context.getInput().typeChars(chore.answer());
 				click("Submit");
 			} else {
@@ -215,7 +226,7 @@ public class PainModGameTest implements FabricClientGameTest {
 		fire(PainEvents.SLOW_MOTION);
 		long start = System.currentTimeMillis();
 		check(server.computeOnServer(running -> running.tickRateManager().tickrate()) == 4.0F, "tick rate drops to 4");
-		waitUntil(40, client -> server.computeOnServer(running -> running.tickRateManager().tickrate()) == 20.0F,
+		waitFor(40, () -> server.computeOnServer(running -> running.tickRateManager().tickrate()) == 20.0F,
 			"tick rate returns to 20");
 		long took = System.currentTimeMillis() - start;
 		check(took > 19_000 && took < 23_000, "slow motion lasts 20 real seconds, took " + took);
@@ -227,6 +238,8 @@ public class PainModGameTest implements FabricClientGameTest {
 		waitUntil(40, client -> overlay(client).endsWith("in 3 seconds"), "the warning shows");
 		context.takeScreenshot("countdown");
 		waitUntil(5, client -> overlay(client).endsWith("in 1 second"), "the warning counts down");
+		waitFor(5, () -> server.computeOnServer(running -> PainMod.director().lastEvent() != PainEvents.SLOW_MOTION),
+			"a different event happens after the warning");
 	}
 
 	private static String overlay(Minecraft client) {
@@ -268,13 +281,18 @@ public class PainModGameTest implements FabricClientGameTest {
 		return server.getPlayerList().getPlayers().getFirst();
 	}
 
-	/** Polls between ticks, because server state can only be read from the test thread. */
 	private void waitUntil(int seconds, Predicate<Minecraft> done, String what) {
+		waitFor(seconds, () -> context.computeOnClient(done::test), what);
+	}
+
+	/** Uses real time, because the test runs ticks faster than normal and the mod's timers don't. */
+	private void waitFor(int seconds, BooleanSupplier done, String what) {
 		long deadline = System.currentTimeMillis() + seconds * 1000L;
-		while (!done.test(Minecraft.getInstance())) {
-			check(System.currentTimeMillis() < deadline, what);
+		boolean passed;
+		while (!(passed = done.getAsBoolean()) && System.currentTimeMillis() < deadline) {
 			context.waitTick();
 		}
+		check(passed, what);
 	}
 
 	private void click(String label) {
@@ -291,13 +309,13 @@ public class PainModGameTest implements FabricClientGameTest {
 		context.getInput().setCursorPos((widget.getX() + widget.getWidth() / 2.0) * scale,
 			(widget.getY() + widget.getHeight() / 2.0) * scale);
 		context.waitTick();
-		context.getInput().pressMouse(0);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 		context.waitTick();
 	}
 
 	private List<AbstractWidget> widgets() {
 		return context.computeOnClient(client -> {
-			List<AbstractWidget> found = new java.util.ArrayList<>();
+			List<AbstractWidget> found = new ArrayList<>();
 			collect(client.gui.screen(), found);
 			return found;
 		});
@@ -314,10 +332,11 @@ public class PainModGameTest implements FabricClientGameTest {
 		}
 	}
 
-	private static void check(boolean passed, String what) {
+	/** Notes a failure and carries on, so one run reports everything that is wrong. */
+	private void check(boolean passed, String what) {
+		PainMod.LOGGER.info("{}: {}", passed ? "PASSED" : "FAILED", what);
 		if (!passed) {
-			throw new AssertionError("FAILED: " + what);
+			failures.add(what);
 		}
-		PainMod.LOGGER.info("PASSED: {}", what);
 	}
 }

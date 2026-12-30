@@ -27,4 +27,10 @@ public enum PainLevel {
 	public long intervalMillis() {
 		return seconds * 1000L;
 	}
+
+	/** The name used in the /gamerule command. */
+	@Override
+	public String toString() {
+		return id;
+	}
 }
