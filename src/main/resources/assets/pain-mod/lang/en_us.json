@@ -1,0 +1,9 @@
+{
+  "pain-mod.level": "Pain Level",
+  "pain-mod.level.distractive": "Distractive",
+  "pain-mod.level.irritating": "Irritating",
+  "pain-mod.level.annoying": "Annoying",
+  "pain-mod.level.aggravating": "Aggravating",
+  "pain-mod.level.infuriating": "Infuriating",
+  "pain-mod.countdown": "%s in %s"
+}
