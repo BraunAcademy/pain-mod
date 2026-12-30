@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "pain-mod",
+  "version": "${version}",
+  "name": "Pain Mod",
+  "description": "A random annoying event happens every few minutes.",
+  "authors": ["Braun Academy"],
+  "license": "All-Rights-Reserved",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.braunacademy.painmod.PainMod"],
+    "client": ["com.braunacademy.painmod.client.PainModClient"]
+  },
+  "mixins": [
+    { "config": "pain-mod.client.mixins.json", "environment": "client" }
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4.1",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "com.braunacademy.painmod.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "CreateWorldGameTabMixin",
+    "KeyboardInputMixin",
+    "WorldOptionsScreenMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

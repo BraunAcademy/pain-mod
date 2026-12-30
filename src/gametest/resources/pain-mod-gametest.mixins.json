@@ -1,0 +1,6 @@
+{
+  "required": true,
+  "package": "com.braunacademy.painmod.gametest.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["HudMixin"]
+}

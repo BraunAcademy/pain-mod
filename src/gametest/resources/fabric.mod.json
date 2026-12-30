@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "pain-mod-gametest",
+  "version": "1.0.0",
+  "name": "Pain Mod tests",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-client-gametest": ["com.braunacademy.painmod.gametest.PainModGameTest"]
+  },
+  "mixins": ["pain-mod-gametest.mixins.json"]
+}
