@@ -2,7 +2,10 @@ package com.braunacademy.painmod.client;
 
 import com.braunacademy.painmod.PainMod;
 import com.braunacademy.painmod.core.PainLevel;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
@@ -11,10 +14,16 @@ import net.minecraft.network.chat.Component;
 public final class PainLevelButton {
 	private PainLevelButton() { }
 
-	public static CycleButton<PainLevel> create(int width, PainLevel initial, Consumer<PainLevel> onChange) {
-		return CycleButton.builder(PainLevelButton::name, initial)
-			.withValues(PainLevel.values())
-			.withTooltip(level -> Tooltip.create(description(level)))
+	/** A custom time can't be typed here, so Custom is only offered when it is already in use. */
+	public static CycleButton<PainLevel> create(int width, PainLevel initial, IntSupplier customSeconds,
+			Consumer<PainLevel> onChange) {
+		List<PainLevel> choices = new ArrayList<>(PainLevel.presets());
+		if (initial == PainLevel.CUSTOM) {
+			choices.add(PainLevel.CUSTOM);
+		}
+		return CycleButton.<PainLevel>builder(PainLevelButton::name, initial)
+			.withValues(choices)
+			.withTooltip(level -> Tooltip.create(description(level.seconds(customSeconds.getAsInt()))))
 			.create(0, 0, width, 20, Component.translatable(PainMod.PAIN_LEVEL.getDescriptionId()),
 				(button, level) -> onChange.accept(level));
 	}
@@ -23,13 +32,11 @@ public final class PainLevelButton {
 		return Component.translatable(PainMod.PAIN_LEVEL.getDescriptionId() + "." + level.name());
 	}
 
-	private static Component description(PainLevel level) {
-		if (level.seconds() < 60) {
-			return Component.translatable("pain-mod.level.every_seconds", level.seconds());
-		}
-		if (level.seconds() == 60) {
+	private static Component description(int seconds) {
+		if (seconds == 60) {
 			return Component.translatable("pain-mod.level.every_minute");
 		}
-		return Component.translatable("pain-mod.level.every_minutes", level.seconds() / 60);
+		return seconds % 60 == 0 ? Component.translatable("pain-mod.level.every_minutes", seconds / 60)
+			: Component.translatable("pain-mod.level.every_seconds", seconds);
 	}
 }

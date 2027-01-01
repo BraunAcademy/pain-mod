@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class CoreTest {
 	@Test
 	void everyLevelWarnsForThreeSecondsThenFires() {
-		for (PainLevel level : PainLevel.values()) {
+		for (PainLevel level : PainLevel.presets()) {
 			PainClock clock = new PainClock();
 			for (int round = 0; round < 2; round++) {
 				long time = 0;
@@ -20,14 +20,14 @@ class CoreTest {
 				int warnings = 0;
 				PainClock.Signal signal;
 				do {
-					signal = clock.advance(50, level.intervalMillis());
+					signal = clock.advance(50, level.seconds(0) * 1000L);
 					time += 50;
 					if (signal == PainClock.Signal.COUNTDOWN) {
 						if (firstWarning < 0) firstWarning = time;
 						assertEquals(3 - warnings++, clock.secondsLeft());
 					}
 				} while (signal != PainClock.Signal.FIRE);
-				assertEquals(level.intervalMillis(), time);
+				assertEquals(level.seconds(0) * 1000L, time);
 				assertEquals(3000, time - firstWarning);
 				assertEquals(3, warnings);
 			}

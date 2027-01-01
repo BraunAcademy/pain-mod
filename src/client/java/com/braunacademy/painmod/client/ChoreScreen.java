@@ -98,12 +98,12 @@ public final class ChoreScreen extends Screen {
 
 	private void fail() {
 		wrong = true;
-		PainModClient.playSound(minecraft, SoundEvents.VILLAGER_NO);
+		PainModClient.playSound(minecraft, SoundEvents.VILLAGER_NO, 1.0F);
 	}
 
 	private void advance() {
 		wrong = false;
-		PainModClient.playSound(minecraft, SoundEvents.EXPERIENCE_ORB_PICKUP);
+		PainModClient.playSound(minecraft, SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0F);
 		current++;
 		if (current == chores.size()) {
 			current--;

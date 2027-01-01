@@ -7,6 +7,7 @@ import com.braunacademy.painmod.network.ClientEffectPayload;
 import com.braunacademy.painmod.network.LevelPayload;
 import com.braunacademy.painmod.network.SetLevelPayload;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.gamerule.v1.GameRuleBuilder;
@@ -32,6 +33,12 @@ public class PainMod implements ModInitializer {
 		.category(GameRuleCategory.MISC)
 		.buildAndRegister(id("pain_level"));
 
+	/** Only used when the level is CUSTOM. */
+	public static final GameRule<Integer> CUSTOM_SECONDS = GameRuleBuilder.forInteger(60)
+		.range(PainLevel.MIN_CUSTOM_SECONDS, PainLevel.MAX_CUSTOM_SECONDS)
+		.category(GameRuleCategory.MISC)
+		.buildAndRegister(id("custom_seconds"));
+
 	/** Null while no world is running. */
 	private static PainDirector director;
 
@@ -45,6 +52,15 @@ public class PainMod implements ModInitializer {
 
 	public static PainLevel level(MinecraftServer server) {
 		return server.getGameRules().get(PAIN_LEVEL);
+	}
+
+	public static int customSeconds(MinecraftServer server) {
+		return server.getGameRules().get(CUSTOM_SECONDS);
+	}
+
+	/** Seconds between events right now. */
+	public static int seconds(MinecraftServer server) {
+		return level(server).seconds(customSeconds(server));
 	}
 
 	@Override
@@ -67,13 +83,10 @@ public class PainMod implements ModInitializer {
 			}
 		});
 
-		ServerPlayConnectionEvents.JOIN.register((listener, sender, server) ->
-			ServerPlayNetworking.send(listener.player, new LevelPayload(level(server))));
-		GameRuleEvents.changeCallback(PAIN_LEVEL).register((level, server) -> {
-			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-				ServerPlayNetworking.send(player, new LevelPayload(level));
-			}
-		});
+		ServerPlayConnectionEvents.JOIN.register((listener, sender, server) -> sendLevel(listener.player, server));
+		GameRuleEvents.changeCallback(PAIN_LEVEL).register((level, server) -> sendLevelToAll(server));
+		GameRuleEvents.changeCallback(CUSTOM_SECONDS).register((seconds, server) -> sendLevelToAll(server));
+		CommandRegistrationCallback.EVENT.register((dispatcher, context, selection) -> PainCommand.register(dispatcher));
 		ServerPlayNetworking.registerGlobalReceiver(SetLevelPayload.TYPE, (payload, context) -> {
 			if (canChangeLevel(context.server(), context.player())) {
 				context.server().getGameRules().set(PAIN_LEVEL, payload.level(), context.server());
@@ -81,7 +94,18 @@ public class PainMod implements ModInitializer {
 		});
 	}
 
-	private static boolean canChangeLevel(MinecraftServer server, ServerPlayer player) {
+	private static void sendLevel(ServerPlayer player, MinecraftServer server) {
+		ServerPlayNetworking.send(player, new LevelPayload(level(server), customSeconds(server)));
+	}
+
+	private static void sendLevelToAll(MinecraftServer server) {
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			sendLevel(player, server);
+		}
+	}
+
+	/** The owner of a singleplayer world never needs cheats for this. On other people's worlds you have to be an operator. */
+	public static boolean canChangeLevel(MinecraftServer server, ServerPlayer player) {
 		return server.isSingleplayerOwner(player.nameAndId())
 			|| player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
 	}

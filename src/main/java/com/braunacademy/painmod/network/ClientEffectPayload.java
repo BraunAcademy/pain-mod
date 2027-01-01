@@ -7,7 +7,14 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 /** Starts one of the events that happen on the player's screen. */
 public record ClientEffectPayload(Effect effect, int durationMillis) implements CustomPacketPayload {
-	public enum Effect { BEES, REVERSED_CONTROLS, CHORES }
+	public enum Effect {
+		BEES, DARKNESS, UPSIDE_DOWN, SIDEWAYS, SPINNING, REVERSED_CONTROLS, INVERTED_MOUSE, ZOOM, CHORES, POPUPS;
+
+		/** These three turn the whole picture, so only one of them can run at a time. */
+		public boolean turnsPicture() {
+			return this == UPSIDE_DOWN || this == SIDEWAYS || this == SPINNING;
+		}
+	}
 
 	public static final Type<ClientEffectPayload> TYPE = new Type<>(PainMod.id("client_effect"));
 	public static final StreamCodec<FriendlyByteBuf, ClientEffectPayload> CODEC = StreamCodec.of(

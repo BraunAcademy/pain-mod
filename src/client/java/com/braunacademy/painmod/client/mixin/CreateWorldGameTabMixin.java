@@ -21,6 +21,7 @@ abstract class CreateWorldGameTabMixin {
 		WorldCreationUiState state = screen.getUiState();
 		CycleButton<PainLevel> button = helper.addChild(PainLevelButton.create(210,
 			state.getGameRules().get(PainMod.PAIN_LEVEL),
+			() -> state.getGameRules().get(PainMod.CUSTOM_SECONDS),
 			level -> state.getGameRules().set(PainMod.PAIN_LEVEL, level, null)));
 		// The game rules screen can change it too.
 		state.addListener(changed -> button.setValue(changed.getGameRules().get(PainMod.PAIN_LEVEL)));

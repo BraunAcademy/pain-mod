@@ -3,8 +3,11 @@ package com.braunacademy.painmod.event;
 import com.braunacademy.painmod.PainMod;
 import com.braunacademy.painmod.core.PainClock;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.function.Predicate;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,6 +23,8 @@ public final class PainDirector {
 	private final Random random = new Random();
 	private final PainClock clock = new PainClock();
 	private final List<LastingEffect> lasting = new ArrayList<>();
+	/** When each group of events is over and can be picked again. */
+	private final Map<String, Long> busyUntil = new HashMap<>();
 	private long lastTickNanos = System.nanoTime();
 	private PainEvent next;
 	private PainEvent previous;
@@ -61,7 +66,7 @@ public final class PainDirector {
 			return;
 		}
 
-		switch (clock.advance(delta, PainMod.level(server).intervalMillis())) {
+		switch (clock.advance(delta, PainMod.seconds(server) * 1000L)) {
 			case COUNTDOWN -> {
 				if (next == null) {
 					next = pick(players);
@@ -77,14 +82,21 @@ public final class PainDirector {
 		}
 	}
 
-	/** Runs an event right away on every player it affects. */
-	public void fire(PainEvent event) {
+	private void fire(PainEvent event) {
 		previous = event;
 		for (ServerPlayer player : players()) {
-			if (event.affects(player)) {
-				event.hit(player, this, random);
-			}
+			hit(event, player);
 		}
+	}
+
+	/** Runs an event on one player right away. Returns false when it wouldn't do anything to them. */
+	public boolean hit(PainEvent event, ServerPlayer player) {
+		if (!event.affects(player)) {
+			return false;
+		}
+		busyUntil.put(event.group(), System.currentTimeMillis() + event.durationMillis());
+		event.hit(player, this, random);
+		return true;
 	}
 
 	/** The last event that happened, or null if there hasn't been one yet. */
@@ -96,8 +108,11 @@ public final class PainDirector {
 		lasting.add(effect);
 	}
 
-	public boolean hasLasting(Class<? extends LastingEffect> type) {
-		return lasting.stream().anyMatch(type::isInstance);
+	/** Ends the matching effects early, so a new one can take over. */
+	public void endLasting(Predicate<LastingEffect> which) {
+		List<LastingEffect> ending = lasting.stream().filter(which).toList();
+		lasting.removeAll(ending);
+		ending.forEach(LastingEffect::end);
 	}
 
 	public void stop() {
@@ -113,7 +128,9 @@ public final class PainDirector {
 
 	private PainEvent pick(List<ServerPlayer> players) {
 		List<PainEvent> choices = new ArrayList<>(PainEvents.ALL);
-		choices.removeIf(event -> event == previous || players.stream().noneMatch(event::affects));
+		long now = System.currentTimeMillis();
+		choices.removeIf(event -> event == previous || busyUntil.getOrDefault(event.group(), 0L) > now
+			|| players.stream().noneMatch(event::affects));
 		return choices.get(random.nextInt(choices.size()));
 	}
 

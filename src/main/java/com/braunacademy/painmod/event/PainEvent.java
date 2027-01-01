@@ -13,6 +13,16 @@ public interface PainEvent {
 		return true;
 	}
 
+	/** How long it lasts. It can't be picked again until this has passed. */
+	default int durationMillis() {
+		return 0;
+	}
+
+	/** Events in the same group can't overlap, such as the two that change the game's speed. */
+	default String group() {
+		return id();
+	}
+
 	/** Called once for each affected player. */
 	void hit(ServerPlayer player, PainDirector director, Random random);
 

@@ -10,9 +10,11 @@ import org.spongepowered.asm.mixin.Shadow;
 abstract class HudMixin implements HudAccess {
 	@Shadow
 	private Component overlayMessageString;
+	@Shadow
+	private int overlayMessageTime;
 
 	@Override
 	public Component painModTest$overlayMessage() {
-		return overlayMessageString;
+		return overlayMessageTime > 0 ? overlayMessageString : null;
 	}
 }

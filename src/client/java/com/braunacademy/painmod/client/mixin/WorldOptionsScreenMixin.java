@@ -41,9 +41,10 @@ abstract class WorldOptionsScreenMixin extends Screen {
 	@Inject(method = "generalOptions", at = @At("TAIL"))
 	private void painMod$addLevelButton(LinearLayout content, IntegratedServer server, CallbackInfo info,
 			@Local GridLayout.RowHelper helper) {
-		painMod$initialLevel = PainModClient.worldLevel();
+		painMod$initialLevel = PainModClient.worldLevel().level();
 		painMod$wantedLevel = painMod$initialLevel;
-		CycleButton<PainLevel> button = helper.addChild(PainLevelButton.create(308, painMod$initialLevel, level -> {
+		CycleButton<PainLevel> button = helper.addChild(PainLevelButton.create(308, painMod$initialLevel,
+				() -> PainModClient.worldLevel().customSeconds(), level -> {
 			painMod$wantedLevel = level;
 			updateApplyChangesActiveState();
 		}), 2);

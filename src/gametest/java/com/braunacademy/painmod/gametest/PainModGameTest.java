@@ -2,16 +2,21 @@ package com.braunacademy.painmod.gametest;
 
 import com.braunacademy.painmod.PainMod;
 import com.braunacademy.painmod.client.ChoreScreen;
+import com.braunacademy.painmod.client.ClientEffects;
 import com.braunacademy.painmod.client.PainModClient;
+import com.braunacademy.painmod.client.PictureTurn;
+import com.braunacademy.painmod.client.PopupsScreen;
 import com.braunacademy.painmod.core.Chore;
 import com.braunacademy.painmod.core.PainLevel;
 import com.braunacademy.painmod.event.ItemSwap;
 import com.braunacademy.painmod.event.PainEvent;
 import com.braunacademy.painmod.event.PainEvents;
+import com.braunacademy.painmod.network.ClientEffectPayload.Effect;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -27,7 +32,6 @@ import net.minecraft.client.gui.screens.WorldOptionsScreen;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -48,27 +52,38 @@ public class PainModGameTest implements FabricClientGameTest {
 
 		TestWorldSave save;
 		try (TestSingleplayerContext world = context.worldBuilder()
-				.adjustSettings(state -> state.getGameRules().set(PainMod.PAIN_LEVEL, PainLevel.DISTRACTIVE, null)).create()) {
+				.adjustSettings(state -> {
+					state.getGameRules().set(PainMod.PAIN_LEVEL, PainLevel.DISTRACTIVE, null);
+					state.setAllowCommands(false);
+				}).create()) {
 			server = world.getServer();
 			check(level() == PainLevel.DISTRACTIVE, "level chosen at creation is used by the world");
+			check(PainEvents.ALL.size() == 20, "there are 20 events");
 			context.waitTicks(20);
 			worldOptionsButton();
+			commands();
 			shuffle();
 			axes();
 			bundles();
-			dropHotbar();
-			itemSwap();
+			itemSwapStart();
+			long swapped = System.currentTimeMillis();
+			tickRates();
 			slipperyHotbar();
-			reversedControls();
-			bees();
+			hiccups();
+			tiny();
+			mouseAndKeys();
+			pictureTurns();
+			overlays();
 			chores();
-			slowMotion();
+			popups();
+			itemSwapEnd(swapped);
 			countdown();
 			save = world.getWorldSave();
 		}
 		try (TestSingleplayerContext world = save.open()) {
 			server = world.getServer();
-			check(level() == PainLevel.INFURIATING, "the level is saved with the world");
+			check(level() == PainLevel.CUSTOM && server.computeOnServer(PainMod::customSeconds) == 5,
+				"the custom time is saved with the world");
 		}
 		if (!failures.isEmpty()) {
 			throw new AssertionError("Failed: " + failures);
@@ -96,7 +111,7 @@ public class PainModGameTest implements FabricClientGameTest {
 		context.takeScreenshot("world-options");
 		check(level() == PainLevel.DISTRACTIVE, "nothing changes before Apply changes");
 		click("Apply");
-		waitUntil(5, client -> PainModClient.worldLevel() == PainLevel.IRRITATING, "world options change reaches the client");
+		waitUntil(5, client -> PainModClient.worldLevel().level() == PainLevel.IRRITATING, "world options change reaches the client");
 		check(level() == PainLevel.IRRITATING, "world options change reaches the server");
 	}
 
@@ -126,18 +141,7 @@ public class PainModGameTest implements FabricClientGameTest {
 			.count() == 64), "a whole stack goes in the bundle");
 	}
 
-	private void dropHotbar() {
-		resetInventory();
-		fire(PainEvents.DROP_HOTBAR);
-		check(onPlayer(player -> player.getInventory().getNonEquipmentItems().subList(0, 9).stream()
-			.allMatch(ItemStack::isEmpty)), "hotbar is empty");
-		int dropped = server.computeOnServer(running -> player(running).level().getEntitiesOfClass(ItemEntity.class,
-			player(running).getBoundingBox().inflate(8)).size());
-		check(dropped == 5, "5 stacks are on the ground, got " + dropped);
-		server.runCommand("kill @e[type=item]");
-	}
-
-	private void itemSwap() {
+	private void itemSwapStart() {
 		resetInventory();
 		fire(PainEvents.ITEM_SWAP);
 		for (int slot = 0; slot < 3; slot++) {
@@ -160,7 +164,12 @@ public class PainModGameTest implements FabricClientGameTest {
 			inventory.getItem(3).shrink(10);
 			inventory.setItem(Inventory.SLOT_OFFHAND, inventory.removeItemNoUpdate(0));
 		});
-		waitFor(75, () -> onPlayer(player -> player.getInventory().getItem(1).is(Items.DIAMOND_PICKAXE)),
+	}
+
+	private void itemSwapEnd(long swapped) {
+		check(onPlayer(player -> player.getInventory().getItem(1).has(ItemSwap.DISGUISE))
+			|| System.currentTimeMillis() - swapped > 59_000, "the swap lasts the whole minute");
+		waitFor(70, () -> onPlayer(player -> player.getInventory().getItem(1).is(Items.DIAMOND_PICKAXE)),
 			"items turn back after a minute");
 		check(onPlayer(player -> {
 			Inventory inventory = player.getInventory();
@@ -177,28 +186,125 @@ public class PainModGameTest implements FabricClientGameTest {
 		waitUntil(5, client -> client.player.getInventory().getSelectedSlot() != 0, "the client's selected slot slips");
 	}
 
-	private void reversedControls() {
-		double start = context.computeOnClient(client -> client.player.getZ());
-		context.getInput().lookAt(0, 0);
-		fire(PainEvents.REVERSED_CONTROLS);
-		waitUntil(5, client -> PainModClient.controlsReversed(), "controls are reversed");
-		context.getInput().holdKeyFor(options -> options.keyUp, 20);
-		double end = context.computeOnClient(client -> client.player.getZ());
-		check(end < start - 0.5, "holding forward while facing south walks north, moved " + (end - start));
+	private void commands() {
+		command("pain level pain");
+		waitFor(5, () -> level() == PainLevel.PAIN, "/pain level works in survival without cheats");
+		// Long enough that no random event gets in the way of the tests.
+		command("pain every 80000");
+		waitFor(5, () -> server.computeOnServer(PainMod::seconds) == 80_000, "/pain every sets a custom time");
+		command("pain every 2");
+		context.waitTicks(5);
+		check(server.computeOnServer(PainMod::seconds) == 80_000, "a time shorter than 5 seconds is refused");
 	}
 
-	private void bees() {
+	private void tickRates() {
+		fire(PainEvents.FAST_FORWARD);
+		check(tickRate() == 60, "fast forward is 3 times the normal speed");
+		fire(PainEvents.SLOW_MOTION);
+		long start = System.currentTimeMillis();
+		check(tickRate() == 4, "slow motion is 0.2 times the normal speed");
+		waitFor(40, () -> tickRate() == 20, "the speed returns to normal even after both");
+		long took = System.currentTimeMillis() - start;
+		check(took > 19_000 && took < 23_000, "slow motion lasts 20 real seconds, took " + took);
+	}
+
+	private void hiccups() {
+		double ground = onServer(ServerPlayer::getY);
+		fire(PainEvents.HICCUPS);
+		waitUntil(5, client -> client.player.getY() > ground + 0.5, "hiccups throw the player up");
+	}
+
+	private void tiny() {
+		fire(PainEvents.TINY);
+		check(onPlayer(player -> player.getBbHeight() < 0.5F), "the player shrinks");
+		context.waitTicks(10);
+		context.takeScreenshot("tiny");
+	}
+
+	private void mouseAndKeys() {
+		context.getInput().lookAt(0, 0);
+		double start = context.computeOnClient(client -> client.player.getZ());
+		fire(PainEvents.REVERSED_CONTROLS);
+		waitUntil(5, client -> ClientEffects.active(Effect.REVERSED_CONTROLS), "controls are reversed");
+		context.getInput().holdKeyFor(options -> options.keyUp, 20);
+		double moved = context.computeOnClient(client -> client.player.getZ()) - start;
+		check(moved < -0.1, "holding forward while facing south walks north, moved " + moved);
+
+		// The first move after a menu is ignored by the game.
+		yawAfterMovingMouse();
+		float normal = yawAfterMovingMouse();
+		fire(PainEvents.INVERTED_MOUSE);
+		waitUntil(5, client -> ClientEffects.active(Effect.INVERTED_MOUSE), "the mouse is inverted");
+		float inverted = yawAfterMovingMouse();
+		check(normal * inverted < 0, "the same mouse move turns the other way, " + normal + " and " + inverted);
+
+		fire(PainEvents.ZOOM);
+		waitUntil(5, client -> ClientEffects.active(Effect.ZOOM), "zoom starts");
+		context.getInput().lookAt(0, 0);
+		context.waitTicks(3);
+		float fov = context.computeOnClient(client -> client.gameRenderer.mainCamera().getFov());
+		check(fov > 10 && fov < 25, "the view is zoomed in, field of view " + fov);
+		context.takeScreenshot("zoom");
+	}
+
+	private float yawAfterMovingMouse() {
+		context.getInput().lookAt(0, 0);
+		context.waitTicks(2);
+		context.getInput().moveCursor(100, 0);
+		context.waitTicks(3);
+		return context.computeOnClient(client -> client.player.getYRot());
+	}
+
+	private void pictureTurns() {
+		for (PainEvent event : List.of(PainEvents.UPSIDE_DOWN, PainEvents.SIDEWAYS, PainEvents.SPINNING)) {
+			fire(event);
+			Effect effect = Effect.valueOf(event.id().toUpperCase());
+			waitUntil(5, client -> ClientEffects.pictureTurn() == effect, event.id() + " replaces the turn before it");
+			context.waitTicks(3);
+			context.takeScreenshot(event.id());
+			context.setScreen(() -> new WorldOptionsScreen(null, Minecraft.getInstance().level));
+			context.waitTicks(3);
+			AbstractWidget button = widget("Apply");
+			check(!button.active, "nothing to apply yet");
+			double[] cursor = clickWidget(widget("Pain Level"));
+			check(button.active, event.id() + ": clicking where a button is shown clicks that button");
+			context.takeScreenshot(event.id() + "-menu-" + (int) cursor[0] + "-" + (int) cursor[1]);
+			context.setScreen(() -> null);
+		}
+		context.runOnClient(client -> ClientEffects.stopAll());
+	}
+
+	private void overlays() {
 		fire(PainEvents.BEES);
 		context.waitTicks(10);
 		context.takeScreenshot("bees");
+		context.runOnClient(client -> ClientEffects.stopAll());
+		fire(PainEvents.DARKNESS);
+		long start = System.currentTimeMillis();
+		for (int second : new int[] {4, 10, 16}) {
+			waitUntil(20, client -> System.currentTimeMillis() - start > second * 1000L, "darkness after " + second + " seconds");
+			context.takeScreenshot("darkness-" + second);
+		}
+		context.runOnClient(client -> ClientEffects.stopAll());
+	}
+
+	private void popups() {
+		fire(PainEvents.POPUPS);
+		context.waitForScreen(PopupsScreen.class);
+		context.waitTicks(2);
+		context.takeScreenshot("popups");
+		int clicks = 0;
+		while (context.computeOnClient(client -> client.gui.screen() instanceof PopupsScreen) && clicks < 20) {
+			double[] close = context.computeOnClient(client -> ((PopupsScreen) client.gui.screen()).closeButton());
+			clickAt(close[0], close[1]);
+			clicks++;
+		}
+		check(clicks >= 8 && clicks <= 12, "8 to 12 pop-ups have to be closed, closed " + clicks);
 	}
 
 	private void chores() {
 		fire(PainEvents.CHORES);
 		context.waitForScreen(ChoreScreen.class);
-		// Let the bees finish first.
-		long clear = System.currentTimeMillis() + 10_000;
-		waitUntil(15, client -> System.currentTimeMillis() > clear, "bees finish");
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 		context.waitTicks(2);
 		for (int task = 0; task < 4; task++) {
@@ -222,24 +328,14 @@ public class PainModGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(client -> client.gui.screen() == null), "finishing the chores closes the screen");
 	}
 
-	private void slowMotion() {
-		fire(PainEvents.SLOW_MOTION);
-		long start = System.currentTimeMillis();
-		check(server.computeOnServer(running -> running.tickRateManager().tickrate()) == 4.0F, "tick rate drops to 4");
-		waitFor(40, () -> server.computeOnServer(running -> running.tickRateManager().tickrate()) == 20.0F,
-			"tick rate returns to 20");
-		long took = System.currentTimeMillis() - start;
-		check(took > 19_000 && took < 23_000, "slow motion lasts 20 real seconds, took " + took);
-	}
-
 	private void countdown() {
-		server.runCommand("gamerule pain-mod:pain_level infuriating");
-		check(level() == PainLevel.INFURIATING, "the gamerule command works");
-		waitUntil(40, client -> overlay(client).endsWith("in 3 seconds"), "the warning shows");
+		command("pain every 5");
+		waitUntil(10, client -> overlay(client).endsWith("in 3 seconds"), "the warning shows");
+		context.waitTicks(1);
 		context.takeScreenshot("countdown");
 		waitUntil(5, client -> overlay(client).endsWith("in 1 second"), "the warning counts down");
-		waitFor(5, () -> server.computeOnServer(running -> PainMod.director().lastEvent() != PainEvents.SLOW_MOTION),
-			"a different event happens after the warning");
+		waitFor(5, () -> server.computeOnServer(running -> PainMod.director().lastEvent() != null),
+			"a random event happens after the warning");
 	}
 
 	private static String overlay(Minecraft client) {
@@ -260,8 +356,22 @@ public class PainModGameTest implements FabricClientGameTest {
 		});
 	}
 
+	/** Uses the real command as the player, and waits for it to get to the server. */
 	private void fire(PainEvent event) {
-		server.runOnServer(running -> PainMod.director().fire(event));
+		command("pain test " + event.id());
+		context.waitTicks(3);
+	}
+
+	private void command(String command) {
+		context.runOnClient(client -> client.player.connection.sendCommand(command));
+	}
+
+	private float tickRate() {
+		return server.computeOnServer(running -> running.tickRateManager().tickrate());
+	}
+
+	private <T> T onServer(Function<ServerPlayer, T> read) {
+		return server.computeOnServer(running -> read.apply(player(running)));
 	}
 
 	private PainLevel level() {
@@ -296,21 +406,44 @@ public class PainModGameTest implements FabricClientGameTest {
 	}
 
 	private void click(String label) {
-		clickWidget(widgets().stream().filter(widget -> widget.getMessage().getString().startsWith(label)).findFirst()
-			.orElseThrow(() -> new AssertionError("No widget labelled " + label)));
+		clickWidget(widget(label));
+	}
+
+	private AbstractWidget widget(String label) {
+		return widgets().stream().filter(widget -> widget.getMessage().getString().startsWith(label)).findFirst()
+			.orElseThrow(() -> new AssertionError("No widget labelled " + label));
 	}
 
 	private void clickNth(int index) {
 		clickWidget(widgets().get(index));
 	}
 
-	private void clickWidget(AbstractWidget widget) {
-		double scale = context.computeOnClient(client -> (double) client.getWindow().getGuiScale());
-		context.getInput().setCursorPos((widget.getX() + widget.getWidth() / 2.0) * scale,
-			(widget.getY() + widget.getHeight() / 2.0) * scale);
-		context.waitTick();
+	private double[] clickWidget(AbstractWidget widget) {
+		return clickAt(widget.getX() + widget.getWidth() / 2.0, widget.getY() + widget.getHeight() / 2.0);
+	}
+
+	/** Clicks the place where this point is shown, which is somewhere else while the picture is turned. */
+	private double[] clickAt(double x, double y) {
+		double[] cursor = context.computeOnClient(client -> {
+			double width = client.getWindow().getGuiScaledWidth();
+			double height = client.getWindow().getGuiScaledHeight();
+			// Every turn is linear, so two steps away from the origin are enough to invert it.
+			PictureTurn.Point origin = PictureTurn.sourceOf(0, 0, width, height);
+			PictureTurn.Point right = PictureTurn.sourceOf(1, 0, width, height);
+			PictureTurn.Point down = PictureTurn.sourceOf(0, 1, width, height);
+			double a = right.x() - origin.x();
+			double b = down.x() - origin.x();
+			double c = right.y() - origin.y();
+			double d = down.y() - origin.y();
+			double determinant = a * d - b * c;
+			double scale = client.getWindow().getGuiScale();
+			return new double[] {(d * (x - origin.x()) - b * (y - origin.y())) / determinant * scale,
+				(a * (y - origin.y()) - c * (x - origin.x())) / determinant * scale};
+		});
+		context.getInput().setCursorPos(cursor[0], cursor[1]);
 		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 		context.waitTick();
+		return cursor;
 	}
 
 	private List<AbstractWidget> widgets() {

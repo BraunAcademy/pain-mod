@@ -1,6 +1,7 @@
 package com.braunacademy.painmod.client.mixin;
 
-import com.braunacademy.painmod.client.PainModClient;
+import com.braunacademy.painmod.client.ClientEffects;
+import com.braunacademy.painmod.network.ClientEffectPayload.Effect;
 import net.minecraft.client.player.ClientInput;
 import net.minecraft.client.player.KeyboardInput;
 import net.minecraft.world.entity.player.Input;
@@ -14,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class KeyboardInputMixin extends ClientInput {
 	@Inject(method = "tick", at = @At("TAIL"))
 	private void painMod$reverse(CallbackInfo info) {
-		if (PainModClient.controlsReversed()) {
+		if (ClientEffects.active(Effect.REVERSED_CONTROLS)) {
 			Input keys = keyPresses;
 			keyPresses = new Input(keys.backward(), keys.forward(), keys.right(), keys.left(), keys.shift(), keys.jump(),
 				keys.sprint());
