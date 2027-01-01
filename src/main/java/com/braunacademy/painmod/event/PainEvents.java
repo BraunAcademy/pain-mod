@@ -100,6 +100,10 @@ public final class PainEvents {
 		return lasting(id, "tick_rate", (player, director, random) -> {
 			director.endLasting(LastingEffects.TickRate.class::isInstance);
 			director.addLasting(new LastingEffects.TickRate(director.server(), rate, LASTING_MILLIS));
+			if (rate == FAST_TICK_RATE) {
+				// Minecraft never runs a player's own game faster than normal, so theirs has to be told to.
+				director.server().getPlayerList().getPlayers().forEach(each -> send(each, Effect.FAST_FORWARD, LASTING_MILLIS));
+			}
 		});
 	}
 

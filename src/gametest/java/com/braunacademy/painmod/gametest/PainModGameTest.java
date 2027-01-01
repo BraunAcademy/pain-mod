@@ -31,6 +31,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.WorldOptionsScreen;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
@@ -198,14 +199,44 @@ public class PainModGameTest implements FabricClientGameTest {
 	}
 
 	private void tickRates() {
+		// The test draws at least one frame per tick, so a slow graphics card needs small frames to show 60 ticks a second.
+		context.getInput().resizeWindow(320, 240);
+		context.runOnClient(client -> client.options.renderDistance().set(2));
+		double normal = blocksWalkedPerSecond();
 		fire(PainEvents.FAST_FORWARD);
+		double fast = blocksWalkedPerSecond();
+		check(fast > normal * 2.7 && fast < normal * 3.3,
+			"walking is 3 times as fast in real time, " + normal + " and then " + fast + " blocks a second");
 		check(tickRate() == 60, "fast forward is 3 times the normal speed");
+		context.getInput().resizeWindow(854, 480);
 		fire(PainEvents.SLOW_MOTION);
 		long start = System.currentTimeMillis();
 		check(tickRate() == 4, "slow motion is 0.2 times the normal speed");
 		waitFor(40, () -> tickRate() == 20, "the speed returns to normal even after both");
 		long took = System.currentTimeMillis() - start;
 		check(took > 19_000 && took < 23_000, "slow motion lasts 20 real seconds, took " + took);
+	}
+
+	private double blocksWalkedPerSecond() {
+		context.getInput().lookAt(0, 0);
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(20);
+		long serverTick = server.computeOnServer(MinecraftServer::getTickCount);
+		long clientTick = context.computeOnClient(client -> client.level.getGameTime());
+		double from = onServer(ServerPlayer::getZ);
+		long start = System.nanoTime();
+		long end = start + 4_000_000_000L;
+		while (System.nanoTime() < end) {
+			context.waitTicks(10);
+		}
+		double seconds = (System.nanoTime() - start) / 1e9;
+		double walked = onServer(ServerPlayer::getZ) - from;
+		PainMod.LOGGER.info("SPEED: server {} ticks/s, client {} ticks/s, {} blocks/s",
+			(server.computeOnServer(MinecraftServer::getTickCount) - serverTick) / seconds,
+			(context.computeOnClient(client -> client.level.getGameTime()) - clientTick) / seconds, walked / seconds);
+		PainMod.LOGGER.info("SPEED: {} frames/s", (int) context.computeOnClient(Minecraft::getFps));
+		context.getInput().releaseKey(options -> options.keyUp);
+		return walked / seconds;
 	}
 
 	private void hiccups() {
